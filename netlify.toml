@@ -15,3 +15,10 @@
     X-Content-Type-Options = "nosniff"
     Referrer-Policy = "same-origin"
     X-Robots-Tag = "noindex"
+
+# Any address below /admin/ opens the dashboard, so links such as /admin/login do not end in
+# a 404. Real files, such as /admin/admin.js, are still served as they are.
+[[redirects]]
+  from = "/admin/*"
+  to = "/admin/index.html"
+  status = 200
