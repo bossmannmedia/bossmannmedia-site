@@ -78,6 +78,10 @@ textarea{resize:none;overflow:hidden}
 .checks .pill{justify-self:start}
 .pill.ok{background:#cdeaea;color:#00585b}
 .pill.problem{background:#f8d9d6;color:#8f1d17}
+.connect{margin-top:24px;max-width:680px}
+.connect summary{cursor:pointer;font-weight:700;font-size:16px}
+.connect ol{margin:14px 0 20px;padding-left:20px;font-size:14.5px;line-height:1.55}
+.connect a{color:#007f83;text-decoration:underline}
 
 /* Editor */
 .edit-bar{position:sticky;top:0;z-index:5;background:#0b1e30;color:#fff;display:flex;align-items:center;gap:16px;padding:11px max(22px,calc((100% - 1160px)/2))}

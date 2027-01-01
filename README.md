@@ -28,9 +28,18 @@ A login ends after 7 days without use, or after 30 days at most. Repeated wrong 
 
 **Facebook** in the newsroom menu checks the connection to the BossmannMedia Page and lists anything missing. It only reads from Facebook. Nothing is published there yet, automatically or by hand.
 
-The access token is stored in the secret `FACEBOOK_PAGE_ACCESS_TOKEN` environment variable. Only `site/facebook.ts` reads it, on the server. It should be a long-lived **Page** token with `pages_manage_posts`, `pages_read_engagement` and `pages_show_list`. After changing it, deploy again.
+It needs two environment variables, both from **App settings → Basic** on developers.facebook.com. Deploy again after changing them.
 
-Before saving a new token, check it in Facebook's Access Token Debugger. It should show **Type: Page** and **Expires: Never**.
+- `FACEBOOK_APP_ID` — the number of the Meta app
+- `FACEBOOK_APP_SECRET` — its secret, stored as a secret value
+
+To connect the Page, follow the steps under **Connect the Page**. You paste a fresh user token from Meta's Graph API Explorer with `pages_manage_posts`, `pages_read_engagement` and `pages_show_list`. The server exchanges it for a Page token without an end date, checks it, and stores it encrypted in Netlify Blobs. The pasted token is not kept.
+
+Connect again when the page reports a problem. That happens after the Facebook password changes, the app is removed or the App Secret changes, and when Meta's data access date passes.
+
+`FACEBOOK_PAGE_ACCESS_TOKEN` is only used while there is no saved connection. If it holds a token that still works, opening **Facebook** in the newsroom exchanges it for a lasting one. Once the Page is connected, the variable is ignored and can be deleted.
+
+Only `site/facebook.ts` reads these values, on the server.
 
 ## How it works
 
