@@ -30,6 +30,8 @@ A login ends after 7 days without use, or after 30 days at most. Repeated wrong 
 
 The access token is stored in the secret `FACEBOOK_PAGE_ACCESS_TOKEN` environment variable. Only `site/facebook.ts` reads it, on the server. It should be a long-lived **Page** token with `pages_manage_posts`, `pages_read_engagement` and `pages_show_list`. After changing it, deploy again.
 
+Before saving a new token, check it in Facebook's Access Token Debugger. It should show **Type: Page** and **Expires: Never**.
+
 ## How it works
 
 - `db/schema.ts` and `netlify/database/migrations` — the articles, logins and login attempts in Netlify Database. After changing the schema, run `npx drizzle-kit generate --name describe_the_change`.
