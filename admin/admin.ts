@@ -1,6 +1,8 @@
+import type { FacebookStatus } from "../site/facebook.js";
 import { api, ApiError, type Listed, type Saved } from "./api.js";
 import { ask, h, messageOf, show, toast } from "./dom.js";
 import { articleEditor, type EditorPage } from "./editor.js";
+import { facebookPage } from "./facebook.js";
 import { articleList } from "./list.js";
 import { showLogin, showNewPassword, showSetup } from "./login.js";
 
@@ -13,7 +15,7 @@ const header = () =>
     "header",
     { class: "top" },
     h("a", { class: "brand", href: "#/" }, h("span", { class: "brand-mark" }, "BM"), h("span", {}, h("strong", {}, "Bossmann", h("span", {}, "Media")), h("small", {}, "NEWSROOM"))),
-    h("div", { class: "top-links" }, h("span", { class: "who" }, email), h("a", { href: "/", target: "_blank" }, "View website"), h("button", { type: "button", onclick: signOut }, "Log out")),
+    h("div", { class: "top-links" }, h("span", { class: "who" }, email), h("a", { href: "#/facebook" }, "Facebook"), h("a", { href: "/", target: "_blank" }, "View website"), h("button", { type: "button", onclick: signOut }, "Log out")),
   );
 
 const mayLeave = async () =>
@@ -46,6 +48,11 @@ async function route() {
   currentHash = location.hash;
   const wanted = currentHash;
   try {
+    if (wanted === "#/facebook") {
+      const status = await api<FacebookStatus>("facebook");
+      if (wanted === location.hash) show(header(), facebookPage(status, () => void route()));
+      return;
+    }
     const articles = await api<Listed[]>("articles");
     const id = /^#\/edit\/(\d+)$/.exec(wanted)?.[1];
     if (id || wanted === "#/new") {
