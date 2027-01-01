@@ -1,0 +1,32 @@
+{
+  "name": "bossmannmedia-site",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs"
+  },
+  "dependencies": {
+    "@netlify/blobs": "^11.1.15",
+    "@netlify/cache": "^4.2.5",
+    "@netlify/database": "^2.0.6",
+    "@netlify/functions": "^7.1.1",
+    "@netlify/identity": "^2.0.1",
+    "@tiptap/core": "^3.35.3",
+    "@tiptap/extension-image": "^3.35.3",
+    "@tiptap/extension-placeholder": "^3.35.3",
+    "@tiptap/extension-table": "^3.35.3",
+    "@tiptap/pm": "^3.35.3",
+    "@tiptap/starter-kit": "^3.35.3",
+    "drizzle-orm": "^1.0.0-beta.22",
+    "esbuild": "^0.28.2",
+    "hast-util-from-html": "^2.1.0",
+    "hast-util-sanitize": "^5.0.2",
+    "hast-util-to-html": "^9.0.7"
+  },
+  "devDependencies": {
+    "@types/hast": "^3.0.5",
+    "@types/node": "^26.6.12",
+    "drizzle-kit": "^1.0.0-beta.22",
+    "typescript": "^7.1.2"
+  }
+}
