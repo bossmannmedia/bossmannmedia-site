@@ -1,0 +1,67 @@
+import { sql } from "drizzle-orm";
+import { boolean, check, index, integer, pgTable, serial, text, timestamp } from "drizzle-orm/pg-core";
+
+export const articles = pgTable(
+  "articles",
+  {
+    id: serial().primaryKey(),
+    slug: text().notNull().unique(),
+    title: text().notNull(),
+    summary: text().notNull().default(""),
+    category: text().notNull().default(""),
+    author: text().notNull().default(""),
+    bodyHtml: text("body_html").notNull().default(""),
+    imageUrl: text("image_url").notNull().default(""),
+    imageAlt: text("image_alt").notNull().default(""),
+    imageCaption: text("image_caption").notNull().default(""),
+    status: text({ enum: ["draft", "published"] }).notNull().default("draft"),
+    featured: boolean().notNull().default(false),
+    // A published article stays hidden until this moment, which is how scheduling works.
+    publishedAt: timestamp("published_at", { withTimezone: true }),
+    // Lower-case text without accents, rebuilt on every save and used by the site search.
+    searchText: text("search_text").notNull().default(""),
+    // Goes up by one on every save, so an old browser tab cannot overwrite newer work.
+    version: integer().notNull().default(1),
+    updatedBy: text("updated_by").notNull().default(""),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index("articles_status_published_at_idx").on(table.status, table.publishedAt),
+    index("articles_category_idx").on(table.category),
+    check("articles_status_check", sql`${table.status} in ('draft', 'published')`),
+    check("articles_published_has_date", sql`${table.status} = 'draft' or ${table.publishedAt} is not null`),
+  ],
+);
+
+export type Article = typeof articles.$inferSelect;
+
+// Who is logged in to the newsroom. Only a hash of each session's cookie is kept, so a copy
+// of this table cannot be used to log in. Passwords are never stored here: Netlify Identity
+// keeps them, hashed with bcrypt.
+export const adminSessions = pgTable(
+  "admin_sessions",
+  {
+    tokenHash: text("token_hash").primaryKey(),
+    userId: text("user_id").notNull(),
+    email: text().notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    // When the account was last confirmed with Identity to exist and still be an administrator.
+    checkedAt: timestamp("checked_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [index("admin_sessions_user_id_idx").on(table.userId)],
+);
+
+// Recent attempts to log in, reset a password or use the setup code. They slow down guessing.
+// Network and email addresses are stored as hashes and removed after a day.
+export const authAttempts = pgTable(
+  "auth_attempts",
+  {
+    id: serial().primaryKey(),
+    action: text().notNull(),
+    subject: text().notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [index("auth_attempts_lookup_idx").on(table.action, table.subject, table.createdAt)],
+);

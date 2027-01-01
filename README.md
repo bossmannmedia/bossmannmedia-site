@@ -1,17 +1,40 @@
-# BossmannMedia standalone website
+# BossmannMedia website
 
-This is a standalone, responsive static website. It does not require WordPress, PHP, a database, cPanel, or a CMS.
+A responsive news website with a private newsroom dashboard at `/admin/`.
 
-## Files
-- `index.html` — homepage content and structure
-- `styles.css` — responsive design and brand styling
-- `script.js` — date, year, and mobile navigation
+## Publish a story
 
-## Preview
-Open `index.html` in a modern browser.
+1. Go to `bossmannmedia.org/admin/` and log in.
+2. Choose **New article**, write it, add a photo and pick a category.
+3. **Save draft** keeps it private. **Preview** shows how it will look. **Publish** puts it on the homepage, its category page and the search.
 
-## Publishing
-Upload the contents of this folder to any static website host (for example, Netlify, Cloudflare Pages, or GitHub Pages). The host supplies a temporary public URL. A custom domain can be connected later through the domain registrar's DNS settings; the website itself does not depend on WordPress or cPanel.
+- **Publication date** is in Nigerian time. A future date schedules the article, which then appears within a few minutes of that time.
+- **Featured story** places it first on the homepage. The newest featured story takes the large slot.
+- **Unpublish** takes an article off the website and keeps it as a draft. **Delete** removes it and its uploaded photos for good.
 
-## Important limitation
-This first release is a static front-end. The sample stories are editorial placeholders, not live reporting. Publishing new articles from a secure admin dashboard requires a separate content-management backend or a managed headless CMS; it is not included in this static starter.
+## The administrator account
+
+There is one administrator account. Netlify Identity keeps its password, hashed with bcrypt, and public sign-up is closed.
+
+- **First time:** open `/admin/` and enter the setup code stored in the `ADMIN_SETUP_CODE` environment variable (at least 12 characters), an email address and a password.
+- **Forgot your password?** sends a reset link by email. It works once and for 24 hours, and only one email is sent every 15 minutes. The link always opens `bossmannmedia.org`.
+- **Locked out?** on the login page sets a new password with the setup code, even if email does not work. It also repairs an account that lost its administrator access.
+
+Keep `ADMIN_SETUP_CODE`, because it is the way back in. Anyone who has it and knows the administrator's email address can take over the account, so store it like a password. After changing it, deploy again. To switch this route off, delete the variable and deploy again.
+
+A login ends after 7 days without use, or after 30 days at most. Repeated wrong passwords or setup codes are blocked for 15 minutes.
+
+## How it works
+
+- `db/schema.ts` and `netlify/database/migrations` — the articles, logins and login attempts in Netlify Database. After changing the schema, run `npx drizzle-kit generate --name describe_the_change`.
+- `netlify/functions` — the public pages, search, photos and the dashboard's API
+- `site` — page templates, categories, article queries, login checks and HTML cleaning. The homepage sections are in `site/pages.ts`.
+- `admin` — the dashboard
+- `styles.css`, `script.js`, `search.js` — the public site's design and scripts
+- `build.mjs` — prepares the dashboard, search page and static files
+
+Uploaded photos are kept in Netlify Blobs. Deploy previews use a copy of the articles and a separate photo store, so trying things there does not change the live site.
+
+## Run it on your computer
+
+With Node.js 22 and the Netlify CLI installed, run `npm install`, `npm run build`, then `netlify dev`. In a second terminal, run `netlify db migrations apply` to create the local articles. Logging in only works on a deployed site.

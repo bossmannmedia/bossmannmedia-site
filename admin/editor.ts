@@ -1,0 +1,214 @@
+import { CATEGORIES } from "../site/config.js";
+import { image, slugify } from "../site/text.js";
+import { api, ApiError, uploadPhoto, type Saved } from "./api.js";
+import { busy, h, messageOf, toast } from "./dom.js";
+import { confirmDelete, formatTime, STATE_LABEL, stateOf } from "./list.js";
+import { writer } from "./writer.js";
+
+// The date box works in Nigerian time (UTC+1 all year), whatever the computer's own time zone.
+const toLagos = (iso: string) => new Date(Date.parse(iso) + 3_600_000).toISOString().slice(0, 16);
+const fromLagos = (local: string) => (local ? new Date(`${local}:00+01:00`).toISOString() : "");
+
+const BLANK = { id: 0, slug: "", title: "", summary: "", category: "", author: "Editorial Desk", bodyHtml: "", imageUrl: "", imageAlt: "", imageCaption: "", status: "draft", featured: false, publishedAt: null, version: 0 } as const;
+
+export interface EditorPage {
+  element: HTMLElement;
+  isDirty: () => boolean;
+  destroy: () => void;
+}
+
+export function articleEditor(loaded: Saved | null, authors: string[], openSaved: (article: Saved) => void): EditorPage {
+  let article: Omit<Saved, "searchText" | "updatedBy" | "createdAt" | "updatedAt"> & Partial<Saved> = loaded ?? { ...BLANK };
+  let imageUrl = article.imageUrl;
+  let dirty = false;
+  let slugTouched = Boolean(loaded);
+
+  const touch = () => {
+    dirty = true;
+    drawBar();
+  };
+  const field = (id: string, label: string, control: HTMLElement, hint?: string) => h("div", { class: "field" }, h("label", { htmlFor: id }, label), control, hint ? h("small", { id: `${id}-hint` }, hint) : null);
+
+  const title = h("textarea", { id: "title", class: "title-input", rows: 1, maxLength: 200, placeholder: "Headline", value: article.title, oninput: () => { grow(title); if (!slugTouched) slug.value = slugify(title.value); touch(); }, onkeydown: (event: KeyboardEvent) => event.key === "Enter" && event.preventDefault() });
+  const summary = h("textarea", { id: "summary", rows: 2, maxLength: 400, value: article.summary, oninput: () => { grow(summary); touch(); } });
+  const grow = (box: HTMLTextAreaElement) => {
+    box.style.height = "auto";
+    box.style.height = `${box.scrollHeight + 2}px`;
+  };
+  const text = writer(article.bodyHtml, touch);
+
+  const category = h("select", { id: "category", onchange: touch }, h("option", { value: "" }, "Choose a category"), ...CATEGORIES.map((c) => h("option", { value: c.slug, selected: c.slug === article.category }, c.name)));
+  const author = h("input", { id: "author", value: article.author, maxLength: 100, list: "authors", oninput: touch });
+  const date = h("input", { id: "date", type: "datetime-local", value: article.publishedAt ? toLagos(article.publishedAt) : "", oninput: touch });
+  const featured = h("input", { id: "featured", type: "checkbox", checked: article.featured, onchange: touch });
+  const alt = h("input", { id: "alt", value: article.imageAlt, maxLength: 400, oninput: touch });
+  const caption = h("input", { id: "caption", value: article.imageCaption, maxLength: 400, oninput: touch });
+  const slug = h("input", { id: "slug", value: article.slug, maxLength: 80, spellcheck: false, oninput: () => { slugTouched = slug.value !== ""; touch(); }, onblur: () => { slug.value = slugify(slug.value || title.value); } });
+
+  // ---------- featured image ----------
+  const photo = h("div", { class: "photo" });
+  const file = h("input", { type: "file", id: "photo-file", accept: "image/*", class: "sr-only", onchange: () => { void takePhoto(file.files?.[0]); file.value = ""; } });
+  async function takePhoto(chosen?: File) {
+    if (!chosen) return;
+    photo.replaceChildren(h("p", { class: "photo-empty", role: "status" }, "Uploading the photo…"));
+    try {
+      imageUrl = await uploadPhoto(chosen);
+      // The old description and caption belong to the old photo.
+      alt.value = "";
+      caption.value = "";
+      touch();
+      toast("Photo uploaded. Describe it before publishing.");
+    } catch (error) {
+      toast(messageOf(error), "bad");
+    }
+    drawPhoto();
+  }
+  function drawPhoto() {
+    photo.replaceChildren(
+      imageUrl ? h("img", { src: image(imageUrl, 700), alt: "Featured image for this article" }) : h("p", { class: "photo-empty" }, "Drop a photo here, or choose one."),
+      h("div", { class: "photo-actions" }, h("label", { class: "button plain", htmlFor: "photo-file" }, imageUrl ? "Replace photo" : "Choose photo"), imageUrl ? h("button", { type: "button", class: "button plain", onclick: () => { imageUrl = ""; touch(); drawPhoto(); } }, "Remove") : null),
+    );
+  }
+  drawPhoto();
+  const dropZone = h(
+    "div",
+    {
+      class: "drop",
+      ondragover: (event: DragEvent) => { event.preventDefault(); dropZone.classList.add("over"); },
+      ondragleave: () => dropZone.classList.remove("over"),
+      ondrop: (event: DragEvent) => { event.preventDefault(); dropZone.classList.remove("over"); void takePhoto(event.dataTransfer?.files[0]); },
+    },
+    file,
+    photo,
+  );
+
+  // ---------- saving ----------
+  const values = (status: "draft" | "published") => ({
+    title: title.value, summary: summary.value, bodyHtml: text.html(), category: category.value, author: author.value,
+    imageUrl, imageAlt: alt.value, imageCaption: caption.value, slug: slug.value, featured: featured.checked,
+    publishedAt: fromLagos(date.value), status, version: article.version,
+  });
+  const problem = h("p", { class: "form-error", role: "alert" });
+
+  async function save(button: HTMLButtonElement, status: "draft" | "published") {
+    const before = stateOf(article);
+    problem.textContent = "";
+    await busy(button, "Saving…", async () => {
+      try {
+        const sent = JSON.stringify(values(status));
+        const saved = await api<Saved>(article.id ? `articles/${article.id}` : "articles", article.id ? "PUT" : "POST", JSON.parse(sent));
+        const isNew = !article.id;
+        article = saved;
+        // Anything typed while the save was on its way still needs saving.
+        dirty = JSON.stringify({ ...values(status), version: 0 }) !== JSON.stringify({ ...JSON.parse(sent), version: 0 });
+        if (!dirty) {
+          slug.value = saved.slug;
+          date.value = saved.publishedAt ? toLagos(saved.publishedAt) : "";
+        }
+        slugTouched = true;
+        const now = stateOf(saved);
+        toast(now === "draft" ? (before === "draft" ? "Draft saved." : "Taken off the website and kept as a draft.") : now === "scheduled" ? `Scheduled for ${formatTime(saved.publishedAt!)}.` : before === "published" ? "Changes are live." : "Published. It is on the website now.");
+        if (isNew) openSaved(saved);
+      } catch (error) {
+        problem.replaceChildren(messageOf(error));
+        if (error instanceof ApiError && error.status === 401) {
+          problem.replaceChildren("Your login has ended. Your text is still here: ", h("a", { href: "/admin/", target: "_blank" }, "log in again in a new tab"), ", then come back and save.");
+        }
+        problem.scrollIntoView({ block: "center" });
+      }
+    });
+    drawBar();
+  }
+
+  async function preview(button: HTMLButtonElement) {
+    await busy(button, "Opening…", async () => {
+      try {
+        const { html } = await api<{ html: string }>("articles/preview", "POST", values("draft"));
+        // The sandbox shows the page exactly as readers would see it, with scripts switched off.
+        const dialog = h("dialog", { class: "preview", "aria-label": "Article preview", onclose: () => dialog.remove() }, h("div", { class: "preview-bar" }, h("strong", {}, "Preview"), h("span", {}, "Only you can see this."), h("button", { type: "button", class: "button", onclick: () => dialog.close() }, "Close preview")), h("iframe", { title: "Article preview", sandbox: "", srcdoc: html }));
+        document.body.append(dialog);
+        dialog.showModal();
+      } catch (error) {
+        toast(messageOf(error), "bad");
+      }
+    });
+  }
+
+  const bar = h("div", { class: "edit-bar" });
+  function drawBar() {
+    const state = stateOf(article);
+    const later = date.value && new Date(fromLagos(date.value)) > new Date();
+    const button = (label: string, className: string, run: (self: HTMLButtonElement) => unknown): HTMLButtonElement => {
+      const self: HTMLButtonElement = h("button", { type: "button", class: `button ${className}`, onclick: () => run(self) }, label);
+      return self;
+    };
+    bar.replaceChildren(
+      h("a", { class: "back", href: "#/" }, "← Articles"),
+      h("span", { class: `pill ${state}` }, STATE_LABEL[state]),
+      h("span", { class: "save-state", role: "status" }, dirty ? "Unsaved changes" : article.id ? "All changes saved" : ""),
+      h(
+        "div",
+        { class: "bar-actions" },
+        button("Preview", "ghost", preview),
+        state === "draft" ? button("Save draft", "ghost", (self) => save(self, "draft")) : button("Unpublish", "ghost", (self) => save(self, "draft")),
+        button(later ? (state === "scheduled" ? "Update schedule" : "Schedule") : state === "published" ? "Update article" : "Publish", "", (self) => save(self, "published")),
+      ),
+    );
+    slug.disabled = article.status === "published";
+    remove.hidden = !article.id;
+  }
+
+  const remove = h(
+    "button",
+    {
+      type: "button",
+      class: "link-button danger-link",
+      onclick: async () => {
+        try {
+          if (await confirmDelete({ id: article.id, title: article.title, status: article.status })) {
+            dirty = false;
+            location.hash = "#/";
+          }
+        } catch (error) {
+          toast(messageOf(error), "bad");
+        }
+      },
+    },
+    "Delete this article",
+  );
+  drawBar();
+
+  const element = h(
+    "div",
+    {},
+    bar,
+    h(
+      "main",
+      { class: "editor" },
+      h(
+        "div",
+        { class: "editor-main" },
+        problem,
+        h("label", { class: "sr-only", htmlFor: "title" }, "Headline"),
+        title,
+        field("summary", "Summary", summary, "One sentence shown under the headline and on the homepage."),
+        text.element,
+      ),
+      h(
+        "aside",
+        { class: "editor-side" },
+        h("section", { class: "panel" }, h("h2", {}, "Publishing"), field("date", "Publication date", date, "Nigerian time. Leave empty to use the moment you publish. A future date schedules the article."), h("label", { class: "check" }, featured, h("span", {}, h("strong", {}, "Featured story"), h("small", {}, "Shown first on the homepage. The newest featured story takes the large slot.")))),
+        h("section", { class: "panel" }, h("h2", {}, "Featured image"), dropZone, field("alt", "Photo description", alt, "What the photo shows, for readers who cannot see it."), field("caption", "Caption (optional)", caption, "Where it was taken and who took it.")),
+        h("section", { class: "panel" }, h("h2", {}, "Details"), field("category", "Category", category), field("author", "Author", author), h("datalist", { id: "authors" }, ...authors.map((name) => h("option", { value: name }))), field("slug", "Web address", slug, "bossmannmedia.org/news/… This stays fixed while the article is published.")),
+        remove,
+      ),
+    ),
+  );
+  const growBoth = () => [title, summary].forEach(grow);
+  void document.fonts.ready.then(growBoth);
+  requestAnimationFrame(() => {
+    growBoth();
+    if (!loaded) title.focus();
+  });
+  return { element, isDirty: () => dirty, destroy: text.destroy };
+}
