@@ -1,5 +1,7 @@
 export const SITE = "https://bossmannmedia.org";
 export const WHATSAPP = "https://whatsapp.com/channel/0029VbDzIW6HQbRucFB4hi0J";
+// The BossmannMedia Page. This number is public, unlike the access token.
+export const FACEBOOK_PAGE_ID = "1037549999433866";
 export const TAGLINE = "News. Truth. Perspective.";
 export const PAGE_SIZE = 24;
 

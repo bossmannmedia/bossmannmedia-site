@@ -69,6 +69,16 @@ textarea{resize:none;overflow:hidden}
 .pill.scheduled{background:#dbe5f5;color:#24457a}
 .pill.featured{background:#fbe5b8;color:#684600}
 
+/* Facebook connection */
+.back-link{color:#007f83;font-weight:700;font-size:14px}
+.connection{margin:0 0 20px;font-size:16px;max-width:680px}
+.checks{list-style:none;margin:0;padding:0;background:#fff;box-shadow:0 8px 30px #17334b0c}
+.checks li{display:grid;grid-template-columns:110px 170px minmax(0,1fr);gap:6px 18px;align-items:baseline;padding:16px 18px;border-bottom:1px solid #e1e8ec;overflow-wrap:anywhere}
+.checks li:last-child{border:0}
+.checks .pill{justify-self:start}
+.pill.ok{background:#cdeaea;color:#00585b}
+.pill.problem{background:#f8d9d6;color:#8f1d17}
+
 /* Editor */
 .edit-bar{position:sticky;top:0;z-index:5;background:#0b1e30;color:#fff;display:flex;align-items:center;gap:16px;padding:11px max(22px,calc((100% - 1160px)/2))}
 .back{color:#e1e8ee;font-weight:700;font-size:14px;text-decoration:none}
@@ -129,6 +139,7 @@ dialog::backdrop{background:#071b2bb0}
   .row-actions .button{flex:1}
 }
 @media(max-width:640px){
+  .checks li{grid-template-columns:minmax(0,1fr)}
   .page,.editor{width:calc(100% - 32px)}
   .page h1{font-size:31px}
   .top{padding:12px 16px;flex-wrap:wrap;gap:8px 20px}
