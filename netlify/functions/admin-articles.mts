@@ -1,14 +1,16 @@
-// The dashboard's API for listing, reading, saving, previewing and deleting articles.
+// The dashboard's API for listing, reading, saving, previewing and deleting articles, and for
+// posting them on Facebook.
 import type { Config, Context } from "@netlify/functions";
 import { and, desc, eq, sql } from "drizzle-orm";
 import { db } from "../../db/index.js";
-import { articles, type Article } from "../../db/schema.js";
+import { articles, facebookPosts, type Article } from "../../db/schema.js";
 import { relatedStories } from "../../site/articles.js";
 import { json, refuse, requireAdmin } from "../../site/auth.js";
 import { clearCache } from "../../site/cache.js";
 import { availableSlug, InvalidArticle, mediaKeys, readArticle, unusedKeys } from "../../site/editing.js";
 import { deleteMedia } from "../../site/media.js";
 import { articlePage } from "../../site/pages.js";
+import { describeShare, readShare, retryShare, shareSaved } from "../../site/sharing.js";
 
 const CONFLICT = "This article was changed somewhere else since you opened it. Copy any new text you want to keep, then reload the page.";
 
@@ -22,11 +24,17 @@ async function removeUnusedMedia(context: Context, keys: Iterable<string>) {
   }
 }
 
-const list = () =>
-  db
-    .select({ id: articles.id, slug: articles.slug, title: articles.title, category: articles.category, author: articles.author, imageUrl: articles.imageUrl, status: articles.status, featured: articles.featured, publishedAt: articles.publishedAt, updatedAt: articles.updatedAt })
+const list = async () => {
+  const rows = await db
+    .select({ id: articles.id, slug: articles.slug, title: articles.title, category: articles.category, author: articles.author, imageUrl: articles.imageUrl, status: articles.status, featured: articles.featured, publishedAt: articles.publishedAt, updatedAt: articles.updatedAt, facebook: facebookPosts })
     .from(articles)
+    .leftJoin(facebookPosts, eq(facebookPosts.articleId, articles.id))
     .orderBy(desc(sql`coalesce(${articles.publishedAt}, ${articles.updatedAt})`), desc(articles.id));
+  return rows.map((row) => ({ ...row, facebook: describeShare(row.facebook) }));
+};
+
+// The choice in the editor. Anything but true or false leaves the Facebook post as it is.
+const wantsFacebook = (input: unknown) => (input as { facebook?: unknown }).facebook;
 
 async function create(input: unknown, email: string) {
   const fields = readArticle(input);
@@ -57,9 +65,9 @@ export default async (req: Request, context: Context) => {
   if (admin instanceof Response) return admin;
 
   try {
-    // /api/admin/articles, or /api/admin/articles/12
-    const [, , , , param, ...extra] = new URL(req.url).pathname.split("/");
-    if (extra.length) return refuse("That address does not exist.", 404);
+    // /api/admin/articles, /api/admin/articles/12 or /api/admin/articles/12/facebook
+    const [, , , , param, action, ...extra] = new URL(req.url).pathname.split("/");
+    if (extra.length || (action !== undefined && action !== "facebook")) return refuse("That address does not exist.", 404);
     const body = async () => {
       try {
         return await req.json();
@@ -71,12 +79,13 @@ export default async (req: Request, context: Context) => {
     if (!param) {
       if (req.method === "GET") return json(await list());
       if (req.method !== "POST") return refuse("Not allowed.", 405);
-      const saved = await create(await body(), admin.email);
+      const input = await body();
+      const saved = await create(input, admin.email);
       if (saved.status === "published") await clearCache(context);
-      return json(saved, 201);
+      return json({ ...saved, facebook: await shareSaved(saved, wantsFacebook(input)) }, 201);
     }
 
-    if (param === "preview") {
+    if (param === "preview" && !action) {
       return req.method === "POST" ? json({ html: await preview(await body()) }) : refuse("Not allowed.", 405);
     }
 
@@ -84,15 +93,22 @@ export default async (req: Request, context: Context) => {
     const [article] = await db.select().from(articles).where(eq(articles.id, id)).limit(1);
     if (!article) return refuse("That article no longer exists.", 404);
 
-    if (req.method === "GET") return json(article);
+    if (action) {
+      if (req.method !== "POST") return refuse("Not allowed.", 405);
+      const result = await retryShare(article, ((await body()) as { looked?: unknown } | null)?.looked === true);
+      return "problem" in result ? refuse(result.problem, 409) : json(result);
+    }
+
+    if (req.method === "GET") return json({ ...article, facebook: await readShare(id) });
 
     if (req.method === "PUT") {
-      const saved = await update(article, await body(), admin.email);
+      const input = await body();
+      const saved = await update(article, input, admin.email);
       if (!saved) return refuse(CONFLICT, 409);
       if (article.status === "published" || saved.status === "published") await clearCache(context);
       const kept = mediaKeys(saved);
       await removeUnusedMedia(context, [...mediaKeys(article)].filter((key) => !kept.has(key)));
-      return json(saved);
+      return json({ ...saved, facebook: await shareSaved(saved, wantsFacebook(input)) });
     }
 
     if (req.method === "DELETE") {
@@ -109,4 +125,4 @@ export default async (req: Request, context: Context) => {
   }
 };
 
-export const config: Config = { path: ["/api/admin/articles", "/api/admin/articles/:id"] };
+export const config: Config = { path: ["/api/admin/articles", "/api/admin/articles/:id", "/api/admin/articles/:id/facebook"] };

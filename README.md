@@ -10,6 +10,7 @@ A responsive news website with a private newsroom dashboard at `/admin/`.
 
 - **Publication date** is in Nigerian time. A future date schedules the article, which then appears within a few minutes of that time.
 - **Featured story** places it first on the homepage. The newest featured story takes the large slot.
+- **Also publish to Facebook** posts the article on the BossmannMedia Page. It is off unless you choose it. See [The Facebook Page](#the-facebook-page).
 - **Unpublish** takes an article off the website and keeps it as a draft. **Delete** removes it and its uploaded photos for good.
 
 ## The administrator account
@@ -26,7 +27,19 @@ A login ends after 7 days without use, or after 30 days at most. Repeated wrong 
 
 ## The Facebook Page
 
-**Facebook** in the newsroom menu checks the connection to the BossmannMedia Page and lists anything missing. It only reads from Facebook. Nothing is published there yet, automatically or by hand.
+**Facebook** in the newsroom menu checks the connection to the BossmannMedia Page and lists anything missing.
+
+### Posting an article
+
+Choose **Also publish to Facebook** in the editor, then publish. The post has the headline, the summary and the link, and Facebook adds a card with the featured image from the article page. To post an article that is already on the website, choose the box and then **Update article**.
+
+- Drafts are never posted. A scheduled article is posted within about ten minutes of appearing on the website, by `netlify/functions/facebook-scheduled.mts`.
+- The editor and the article list show **Published on website**, **Published on Facebook** or **Facebook publishing failed**. "Published on Facebook" appears only after Facebook has returned the number of the post.
+- A Facebook failure never affects the article on the website. **Try Facebook again** sends it again. If an earlier try got no clear answer, the Page is searched for the article first, so it is not posted twice.
+- An article is posted once. Editing, unpublishing or deleting it does not change the post on Facebook.
+- Deploy previews never post anything.
+
+### The connection
 
 It needs two environment variables, both from **App settings → Basic** on developers.facebook.com. Deploy again after changing them.
 
@@ -39,11 +52,11 @@ Connect again when the page reports a problem. That happens after the Facebook p
 
 `FACEBOOK_PAGE_ACCESS_TOKEN` is only used while there is no saved connection. If it holds a token that still works, opening **Facebook** in the newsroom exchanges it for a lasting one. Once the Page is connected, the variable is ignored and can be deleted.
 
-Only `site/facebook.ts` reads these values, on the server.
+Only `site/facebook.ts` reads these values, on the server. `site/sharing.ts` decides when an article is posted, and the `facebook_posts` table remembers the result.
 
 ## How it works
 
-- `db/schema.ts` and `netlify/database/migrations` — the articles, logins and login attempts in Netlify Database. After changing the schema, run `npx drizzle-kit generate --name describe_the_change`.
+- `db/schema.ts` and `netlify/database/migrations` — the articles, their Facebook posts, logins and login attempts in Netlify Database. After changing the schema, run `npx drizzle-kit generate --name describe_the_change`.
 - `netlify/functions` — the public pages, search, photos and the dashboard's API
 - `site` — page templates, categories, article queries, login checks and HTML cleaning. The homepage sections are in `site/pages.ts`.
 - `admin` — the dashboard

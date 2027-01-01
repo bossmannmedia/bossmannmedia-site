@@ -60,7 +60,7 @@ export function facebookPage({ ready, canConnect, page, checks }: FacebookStatus
       "p",
       { class: "connection" },
       ready ? "The connection is ready. " : `${problems} ${problems === 1 ? "thing needs" : "things need"} fixing before articles can be published to Facebook. `,
-      "Nothing is published to Facebook yet.",
+      "An article is posted on the Page only when “Also publish to Facebook” is chosen in the editor.",
     ),
     h("ul", { class: "checks" }, ...checks.map((check) => h("li", {}, h("span", { class: `pill ${check.state}` }, check.state === "ok" ? "OK" : "Needs fixing"), h("strong", {}, check.name), h("span", {}, check.detail)))),
     page ? h("p", {}, h("a", { class: "back-link", href: page.link, target: "_blank", rel: "noopener" }, `Open ${page.name} on Facebook`)) : null,

@@ -68,6 +68,7 @@ textarea{resize:none;overflow:hidden}
 .pill.published{background:#cdeaea;color:#00585b}
 .pill.scheduled{background:#dbe5f5;color:#24457a}
 .pill.featured{background:#fbe5b8;color:#684600}
+.pill.facebook{background:#102a43;color:#fff}
 
 /* Facebook connection */
 .back-link{color:#007f83;font-weight:700;font-size:14px}
@@ -97,6 +98,13 @@ textarea{resize:none;overflow:hidden}
 .check{display:flex;gap:11px;align-items:flex-start;margin-bottom:18px;cursor:pointer;font-size:14px}
 .check input{width:19px;height:19px;margin:2px 0 0;accent-color:#007f83;flex:none}
 .check small{display:block}
+.check.fixed{cursor:default}
+.check[hidden],.statuses[hidden]{display:none}
+.statuses{list-style:none;margin:0 0 18px;padding:14px 0 2px;border:solid #e1e8ec;border-width:1px 0}
+.statuses li{margin-bottom:12px;overflow-wrap:anywhere}
+.statuses p{margin:6px 0 0;font-size:13px;line-height:1.5;color:#566773}
+.statuses a{color:#007f83;font-weight:700;text-decoration:underline}
+.statuses .button{margin-top:9px}
 .drop{border:1px dashed #9fb0bb;margin-bottom:18px}
 .drop.over{border-color:#007f83;background:#dff1f1}
 .drop input:focus-visible+.photo{outline:3px solid #007f83}
