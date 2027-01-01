@@ -50,7 +50,10 @@ async function route() {
   try {
     if (wanted === "#/facebook") {
       const status = await api<FacebookStatus>("facebook");
-      if (wanted === location.hash) show(header(), facebookPage(status, () => void route()));
+      const showStatus = (latest: FacebookStatus) => {
+        if (wanted === location.hash) show(header(), facebookPage(latest, () => void route(), showStatus));
+      };
+      showStatus(status);
       return;
     }
     const articles = await api<Listed[]>("articles");
