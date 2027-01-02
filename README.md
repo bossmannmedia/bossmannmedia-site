@@ -11,6 +11,7 @@ A responsive news website with a private newsroom dashboard at `/admin/`.
 - **Publication date** is in Nigerian time. A future date schedules the article, which then appears within a few minutes of that time.
 - **Featured story** places it first on the homepage. The newest featured story takes the large slot.
 - **Also publish to Facebook** posts the article on the BossmannMedia Page. It is off unless you choose it. See [The Facebook Page](#the-facebook-page).
+- **Also publish to X** posts the article on the connected X account. It is already chosen for new articles while automatic posting is on. See [The X account](#the-x-account).
 - **Unpublish** takes an article off the website and keeps it as a draft. **Delete** removes it and its uploaded photos for good.
 
 ## The administrator account
@@ -54,9 +55,37 @@ Connect again when the page reports a problem. That happens after the Facebook p
 
 Only `site/facebook.ts` reads these values, on the server. `site/sharing.ts` decides when an article is posted, and the `facebook_posts` table remembers the result.
 
+## The X account
+
+**X** in the newsroom menu connects the account, checks the connection and switches automatic posting on or off.
+
+### Posting an article
+
+The post has the headline, a summary shortened to fit X's 280 characters, the link and the featured image with its description. If the image cannot be attached, X shows it in a card made from the article page.
+
+- **Automatically publish new articles to X** chooses **Also publish to X** in advance for new articles and drafts. Your choice for a single article is kept. Articles that are already on the website are never chosen in advance.
+- Drafts are never posted. A scheduled article is posted within about ten minutes of appearing on the website, by `netlify/functions/x-scheduled.mts`.
+- An article is posted once. Editing, unpublishing or deleting it does not change the post on X.
+- A failure on X never affects the article or its Facebook post. **Try X again** sends it again. If an earlier try got no clear answer, the account is searched for the article first, so it is not posted twice.
+- X charges the developer account for each request. In January 2027, a post with a link cost $0.20. Prices are in the [X documentation](https://docs.x.com/x-api/getting-started/pricing).
+- Deploy previews never contact X.
+
+### The connection
+
+1. Open the [X Developer Console](https://console.x.com), create an app and add credits.
+2. In the app's user authentication settings, choose **Read and write** and **Web App**. Enter this callback address exactly: `https://bossmannmedia.org/.netlify/functions/x-callback`
+3. Save these two environment variables in Netlify, for production, and deploy again:
+   - `X_CLIENT_ID` — the OAuth 2.0 Client ID
+   - `X_CLIENT_SECRET` — the OAuth 2.0 Client Secret, stored as a secret value. The app's API key and API secret are different values and do not work here.
+4. On `bossmannmedia.org/admin/`, open **X**, choose **Connect X account** and allow access while logged in to the right X account.
+
+There is no variable for the access token. X replaces its tokens every two hours, and an environment variable only changes with a new deploy. The server keeps them in the `x_account` table instead, encrypted with a key made from `X_CLIENT_SECRET`, and renews them by itself. Connect again after changing that secret or removing the app in the X account's settings.
+
+Only `site/x.ts` reads these values, on the server. `site/x-sharing.ts` decides when an article is posted, and the `x_posts` table remembers the result.
+
 ## How it works
 
-- `db/schema.ts` and `netlify/database/migrations` — the articles, their Facebook posts, logins and login attempts in Netlify Database. After changing the schema, run `npx drizzle-kit generate --name describe_the_change`.
+- `db/schema.ts` and `netlify/database/migrations` — the articles, their Facebook and X posts, logins and login attempts in Netlify Database. After changing the schema, run `npx drizzle-kit generate --name describe_the_change`.
 - `netlify/functions` — the public pages, search, photos and the dashboard's API
 - `site` — page templates, categories, article queries, login checks and HTML cleaning. The homepage sections are in `site/pages.ts`.
 - `admin` — the dashboard

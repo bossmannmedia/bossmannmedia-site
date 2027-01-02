@@ -1,10 +1,12 @@
 import type { FacebookStatus } from "../site/facebook.js";
+import type { XStatus } from "../site/x.js";
 import { api, ApiError, type Listed, type Saved } from "./api.js";
 import { ask, h, messageOf, show, toast } from "./dom.js";
 import { articleEditor, type EditorPage } from "./editor.js";
 import { facebookPage } from "./facebook.js";
 import { articleList } from "./list.js";
 import { showLogin, showNewPassword, showSetup } from "./login.js";
+import { LOGIN_MESSAGE, xPage } from "./x.js";
 
 let editor: EditorPage | null = null;
 let currentHash = "";
@@ -15,7 +17,7 @@ const header = () =>
     "header",
     { class: "top" },
     h("a", { class: "brand", href: "#/" }, h("span", { class: "brand-mark" }, "BM"), h("span", {}, h("strong", {}, "Bossmann", h("span", {}, "Media")), h("small", {}, "NEWSROOM"))),
-    h("div", { class: "top-links" }, h("span", { class: "who" }, email), h("a", { href: "#/facebook" }, "Facebook"), h("a", { href: "/", target: "_blank" }, "View website"), h("button", { type: "button", onclick: signOut }, "Log out")),
+    h("div", { class: "top-links" }, h("span", { class: "who" }, email), h("a", { href: "#/facebook" }, "Facebook"), h("a", { href: "#/x" }, "X"), h("a", { href: "/", target: "_blank" }, "View website"), h("button", { type: "button", onclick: signOut }, "Log out")),
   );
 
 const mayLeave = async () =>
@@ -56,13 +58,32 @@ async function route() {
       showStatus(status);
       return;
     }
+    // After a login at X, its result follows the question mark: #/x?connected
+    const [, xPath, xResult] = /^(#\/x)(?:\?(\w+))?$/.exec(wanted) ?? [];
+    if (xPath) {
+      if (xResult) {
+        currentHash = xPath;
+        history.replaceState(null, "", xPath);
+      }
+      const showStatus = (latest: XStatus) => {
+        if (location.hash === xPath) show(header(), xPage(latest, showStatus));
+      };
+      showStatus(await api<XStatus>("x"));
+      const message = LOGIN_MESSAGE[xResult ?? ""];
+      if (message) toast(message, xResult === "connected" ? "good" : "bad");
+      return;
+    }
     const articles = await api<Listed[]>("articles");
     const id = /^#\/edit\/(\d+)$/.exec(wanted)?.[1];
     if (id || wanted === "#/new") {
-      const loaded = id ? await api<Saved>(`articles/${id}`) : null;
+      const [loaded, x] = await Promise.all([
+        id ? api<Saved>(`articles/${id}`) : null,
+        // Without an answer, nothing is chosen for X, and the article can still be edited.
+        api<XStatus>("x").catch(() => null),
+      ]);
       if (wanted !== location.hash) return;
       const authors = [...new Set(articles.map((article) => article.author).filter(Boolean))];
-      editor = articleEditor(loaded, authors, (saved) => {
+      editor = articleEditor(loaded, authors, x, (saved) => {
         // The new article now has its own address, so reloading the page reopens it.
         currentHash = `#/edit/${saved.id}`;
         history.replaceState(null, "", currentHash);

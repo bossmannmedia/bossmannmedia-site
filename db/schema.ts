@@ -62,6 +62,51 @@ export const facebookPosts = pgTable(
 
 export type FacebookPost = typeof facebookPosts.$inferSelect;
 
+// The connected X account and the switch for automatic posting. There is only ever one row.
+// X replaces both tokens every two hours, so they cannot be environment variables. They are
+// encrypted with a key made from X_CLIENT_SECRET, which is not in the database.
+export const xAccount = pgTable(
+  "x_account",
+  {
+    id: integer().primaryKey().default(1),
+    autoPublish: boolean("auto_publish").notNull().default(true),
+    userId: text("user_id"),
+    username: text(),
+    accessToken: text("access_token"),
+    refreshToken: text("refresh_token"),
+    accessExpiresAt: timestamp("access_expires_at", { withTimezone: true }),
+    connectedAt: timestamp("connected_at", { withTimezone: true }),
+    // Why the account has to be connected again. Empty while the connection works.
+    problem: text().notNull().default(""),
+  },
+  (table) => [check("x_account_single_row", sql`${table.id} = 1`)],
+);
+
+// The X post of each article, with the same rules as facebook_posts. "off" remembers that an
+// editor chose not to post the article, and "waiting" on a draft that it goes out once live.
+export const xPosts = pgTable(
+  "x_posts",
+  {
+    articleId: integer("article_id").primaryKey().references(() => articles.id, { onDelete: "cascade" }),
+    status: text({ enum: ["off", "waiting", "sending", "published", "failed"] }).notNull(),
+    // X's own number for the post. Only set once X has confirmed it.
+    postId: text("post_id"),
+    error: text().notNull().default(""),
+    // The link of a post that was sent without a clear answer, so it may be on X.
+    unconfirmedLink: text("unconfirmed_link"),
+    sentAt: timestamp("sent_at", { withTimezone: true }),
+    claimedAt: timestamp("claimed_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index("x_posts_status_idx").on(table.status),
+    check("x_posts_status_check", sql`${table.status} in ('off', 'waiting', 'sending', 'published', 'failed')`),
+    check("x_posts_published_has_id", sql`${table.status} <> 'published' or ${table.postId} is not null`),
+  ],
+);
+
+export type XPost = typeof xPosts.$inferSelect;
+
 // Who is logged in to the newsroom. Only a hash of each session's cookie is kept, so a copy
 // of this table cannot be used to log in. Passwords are never stored here: Netlify Identity
 // keeps them, hashed with bcrypt.
