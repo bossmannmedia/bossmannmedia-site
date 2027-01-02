@@ -12,12 +12,19 @@ export const SHARE_LABEL = { waiting: "Waiting for Facebook", sending: "Publishi
 const SHARE_PILL = { waiting: "scheduled", sending: "scheduled", published: "facebook", failed: "problem" };
 export const sharePill = ({ state }: NonNullable<Listed["facebook"]>) => h("span", { class: `pill ${SHARE_PILL[state]}` }, SHARE_LABEL[state]);
 
+const X_LABEL = { waiting: "Waiting for X", sending: "Publishing on X", published: "Published on X", failed: "X publishing failed" };
+const X_PILL = { ...SHARE_PILL, published: "x" };
+// Nothing when the article has no X post to report on: it was switched off, or it is a draft.
+export const xPill = ({ x, status }: Pick<Listed, "x" | "status">) =>
+  !x || x.state === "off" || (x.state === "waiting" && status === "draft") ? null : h("span", { class: `pill ${X_PILL[x.state]}` }, X_LABEL[x.state]);
+
 export const formatTime = (iso: string) => `${formatDate(new Date(iso), "short")}, ${new Date(iso).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: "Africa/Lagos" })}`;
 
-export async function confirmDelete(article: Pick<Listed, "id" | "title" | "status" | "facebook">) {
+export async function confirmDelete(article: Pick<Listed, "id" | "title" | "status" | "facebook" | "x">) {
+  const posted = [article.facebook?.state === "published" && "Facebook", article.x?.state === "published" && "X"].filter(Boolean);
   const answer = await ask({
     title: "Delete this article?",
-    text: `“${article.title}” and its uploaded photos will be deleted for good. This cannot be undone.${article.status === "published" ? " To take it off the website but keep it, unpublish it instead." : ""}${article.facebook?.state === "published" ? " Its post on Facebook is not deleted." : ""}`,
+    text: `“${article.title}” and its uploaded photos will be deleted for good. This cannot be undone.${article.status === "published" ? " To take it off the website but keep it, unpublish it instead." : ""}${posted.length ? ` Its post on ${posted.join(" and its post on ")} is not deleted.` : ""}`,
     confirm: "Delete article",
     danger: true,
   });
@@ -50,7 +57,7 @@ export function articleList(articles: Listed[], reload: () => void) {
         "div",
         { class: "row-main" },
         h("a", { class: "row-title", href: `#/edit/${article.id}` }, article.title),
-        h("p", { class: "row-meta" }, h("span", { class: `pill ${state}` }, state === "published" ? "Published on website" : STATE_LABEL[state]), article.facebook ? sharePill(article.facebook) : null, article.featured ? h("span", { class: "pill featured" }, article === lead ? "Homepage lead" : "Featured") : null, h("span", {}, category), h("span", {}, when)),
+        h("p", { class: "row-meta" }, h("span", { class: `pill ${state}` }, state === "published" ? "Published on website" : STATE_LABEL[state]), article.facebook ? sharePill(article.facebook) : null, xPill(article), article.featured ? h("span", { class: "pill featured" }, article === lead ? "Homepage lead" : "Featured") : null, h("span", {}, category), h("span", {}, when)),
       ),
       h(
         "div",

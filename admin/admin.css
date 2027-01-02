@@ -69,6 +69,7 @@ textarea{resize:none;overflow:hidden}
 .pill.scheduled{background:#dbe5f5;color:#24457a}
 .pill.featured{background:#fbe5b8;color:#684600}
 .pill.facebook{background:#102a43;color:#fff}
+.pill.x{background:#000;color:#fff}
 
 /* Facebook connection */
 .back-link{color:#007f83;font-weight:700;font-size:14px}
@@ -83,6 +84,11 @@ textarea{resize:none;overflow:hidden}
 .connect summary{cursor:pointer;font-weight:700;font-size:16px}
 .connect ol{margin:14px 0 20px;padding-left:20px;font-size:14.5px;line-height:1.55}
 .connect a{color:#007f83;text-decoration:underline}
+
+/* X connection */
+.x-actions{display:flex;flex-wrap:wrap;gap:9px;margin:0 0 26px}
+.x-auto{max-width:680px;background:#fff;padding:18px;margin-bottom:0;box-shadow:0 8px 30px #17334b0c}
+.connect code{font-size:13.5px;overflow-wrap:anywhere}
 
 /* Editor */
 .edit-bar{position:sticky;top:0;z-index:5;background:#0b1e30;color:#fff;display:flex;align-items:center;gap:16px;padding:11px max(22px,calc((100% - 1160px)/2))}

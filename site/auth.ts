@@ -48,6 +48,12 @@ export async function endSession(context: Context) {
   if (token) await db.delete(adminSessions).where(eq(adminSessions.tokenHash, hash(token)));
 }
 
+// For the X login, which comes back from another website. The session cookie is SameSite=Strict,
+// so it does not arrive there, and the login is tied to this identifier instead.
+export const sessionId = (context: Context) => hash(context.cookies.get(COOKIE) ?? "");
+export const sessionIsActive = async (id: string) =>
+  (await db.select({ id: adminSessions.userId }).from(adminSessions).where(and(eq(adminSessions.tokenHash, id), gt(adminSessions.expiresAt, sql`now()`))).limit(1)).length > 0;
+
 export const endAllSessions = (userId: string) => db.delete(adminSessions).where(eq(adminSessions.userId, userId));
 
 export async function requireAdmin(req: Request, context: Context): Promise<{ email: string } | Response> {

@@ -1,9 +1,10 @@
 import type { Article } from "../db/schema.js";
 import type { Share } from "../site/sharing.js";
+import type { XShare } from "../site/x-sharing.js";
 
 // Articles as they arrive in the browser: the same as in the database, with dates as text.
-export type Saved = Omit<Article, "publishedAt" | "createdAt" | "updatedAt"> & { publishedAt: string | null; createdAt: string; updatedAt: string; facebook: Share | null };
-export type Listed = Pick<Saved, "id" | "slug" | "title" | "category" | "author" | "imageUrl" | "status" | "featured" | "publishedAt" | "updatedAt" | "facebook">;
+export type Saved = Omit<Article, "publishedAt" | "createdAt" | "updatedAt"> & { publishedAt: string | null; createdAt: string; updatedAt: string; facebook: Share | null; x: XShare | null };
+export type Listed = Pick<Saved, "id" | "slug" | "title" | "category" | "author" | "imageUrl" | "status" | "featured" | "publishedAt" | "updatedAt" | "facebook" | "x">;
 
 export class ApiError extends Error {
   constructor(message: string, readonly status: number) {
