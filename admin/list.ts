@@ -8,12 +8,16 @@ export const stateOf = (article: Pick<Listed, "status" | "publishedAt">): State 
   article.status === "draft" ? "draft" : new Date(article.publishedAt!) > new Date() ? "scheduled" : "published";
 export const STATE_LABEL: Record<State, string> = { published: "Published", scheduled: "Scheduled", draft: "Draft" };
 
+export const SHARE_LABEL = { waiting: "Waiting for Facebook", sending: "Publishing on Facebook", published: "Published on Facebook", failed: "Facebook publishing failed" };
+const SHARE_PILL = { waiting: "scheduled", sending: "scheduled", published: "facebook", failed: "problem" };
+export const sharePill = ({ state }: NonNullable<Listed["facebook"]>) => h("span", { class: `pill ${SHARE_PILL[state]}` }, SHARE_LABEL[state]);
+
 export const formatTime = (iso: string) => `${formatDate(new Date(iso), "short")}, ${new Date(iso).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: "Africa/Lagos" })}`;
 
-export async function confirmDelete(article: Pick<Listed, "id" | "title" | "status">) {
+export async function confirmDelete(article: Pick<Listed, "id" | "title" | "status" | "facebook">) {
   const answer = await ask({
     title: "Delete this article?",
-    text: `“${article.title}” and its uploaded photos will be deleted for good. This cannot be undone.${article.status === "published" ? " To take it off the website but keep it, unpublish it instead." : ""}`,
+    text: `“${article.title}” and its uploaded photos will be deleted for good. This cannot be undone.${article.status === "published" ? " To take it off the website but keep it, unpublish it instead." : ""}${article.facebook?.state === "published" ? " Its post on Facebook is not deleted." : ""}`,
     confirm: "Delete article",
     danger: true,
   });
@@ -46,7 +50,7 @@ export function articleList(articles: Listed[], reload: () => void) {
         "div",
         { class: "row-main" },
         h("a", { class: "row-title", href: `#/edit/${article.id}` }, article.title),
-        h("p", { class: "row-meta" }, h("span", { class: `pill ${state}` }, STATE_LABEL[state]), article.featured ? h("span", { class: "pill featured" }, article === lead ? "Homepage lead" : "Featured") : null, h("span", {}, category), h("span", {}, when)),
+        h("p", { class: "row-meta" }, h("span", { class: `pill ${state}` }, state === "published" ? "Published on website" : STATE_LABEL[state]), article.facebook ? sharePill(article.facebook) : null, article.featured ? h("span", { class: "pill featured" }, article === lead ? "Homepage lead" : "Featured") : null, h("span", {}, category), h("span", {}, when)),
       ),
       h(
         "div",

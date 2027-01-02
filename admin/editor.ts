@@ -1,15 +1,15 @@
 import { CATEGORIES } from "../site/config.js";
 import { image, slugify } from "../site/text.js";
 import { api, ApiError, uploadPhoto, type Saved } from "./api.js";
-import { busy, h, messageOf, toast } from "./dom.js";
-import { confirmDelete, formatTime, STATE_LABEL, stateOf } from "./list.js";
+import { ask, busy, h, messageOf, toast } from "./dom.js";
+import { confirmDelete, formatTime, sharePill, STATE_LABEL, stateOf } from "./list.js";
 import { writer } from "./writer.js";
 
 // The date box works in Nigerian time (UTC+1 all year), whatever the computer's own time zone.
 const toLagos = (iso: string) => new Date(Date.parse(iso) + 3_600_000).toISOString().slice(0, 16);
 const fromLagos = (local: string) => (local ? new Date(`${local}:00+01:00`).toISOString() : "");
 
-const BLANK = { id: 0, slug: "", title: "", summary: "", category: "", author: "Editorial Desk", bodyHtml: "", imageUrl: "", imageAlt: "", imageCaption: "", status: "draft", featured: false, publishedAt: null, version: 0 } as const;
+const BLANK = { id: 0, slug: "", title: "", summary: "", category: "", author: "Editorial Desk", bodyHtml: "", imageUrl: "", imageAlt: "", imageCaption: "", status: "draft", featured: false, publishedAt: null, version: 0, facebook: null } as const;
 
 export interface EditorPage {
   element: HTMLElement;
@@ -82,11 +82,64 @@ export function articleEditor(loaded: Saved | null, authors: string[], openSaved
     photo,
   );
 
+  // ---------- where to publish ----------
+  const facebook = h("input", { id: "facebook", type: "checkbox", checked: article.facebook?.state === "waiting", onchange: touch });
+  const facebookHint = h("small");
+  const facebookChoice = h("label", { class: "check" }, facebook, h("span", {}, h("strong", {}, "Also publish to Facebook"), facebookHint));
+  const statuses = h("ul", { class: "statuses", "aria-label": "Publishing status" });
+
+  // A post that is on Facebook, or on its way, cannot be chosen again. A failed one of a live
+  // article gets a button to try again instead of the box.
+  function drawPublishing() {
+    const state = stateOf(article);
+    const share = article.facebook;
+    const canRetry = share?.state === "failed" && state === "published";
+    facebookChoice.hidden = canRetry || share?.state === "published" || share?.state === "sending";
+    if (facebookChoice.hidden) facebook.checked = false;
+    facebookHint.textContent =
+      state === "published"
+        ? "Choose this and then Update article to post it on the Facebook Page."
+        : "Posts the headline, summary, photo and link on the Facebook Page once the article is live. Drafts are never posted.";
+
+    const retry = (): HTMLButtonElement => {
+      const self: HTMLButtonElement = h("button", { type: "button", class: "button plain", onclick: () => void tryAgain(self) }, "Try Facebook again");
+      return self;
+    };
+    const facebookDetail = () => {
+      if (share?.state === "published") return h("p", {}, share.at ? `${formatTime(share.at)}. ` : "", h("a", { href: share.postUrl, target: "_blank", rel: "noopener" }, "View the post"), state === "published" ? null : ". The post is still on Facebook and links to this article.");
+      if (share?.state === "sending") return h("p", {}, "Reload this page in a few minutes to see the result.");
+      if (share?.state === "waiting") return h("p", {}, "Goes out within about ten minutes of the article appearing on the website.");
+      return h("p", {}, share?.detail);
+    };
+    statuses.replaceChildren(
+      ...(state === "published" ? [h("li", {}, h("span", { class: "pill published" }, "Published on website"), h("p", {}, `${formatTime(article.publishedAt!)}. `, h("a", { href: `/news/${article.slug}/`, target: "_blank" }, "View the article")))] : []),
+      ...(share ? [h("li", {}, sharePill(share), facebookDetail(), canRetry ? retry() : null)] : []),
+    );
+    statuses.hidden = !statuses.children.length;
+  }
+
+  async function tryAgain(button: HTMLButtonElement, looked = false) {
+    let cannotLook = false;
+    await busy(button, "Publishing…", async () => {
+      try {
+        const result = await api<{ facebook: Saved["facebook"]; cannotLook: boolean }>(`articles/${article.id}/facebook`, "POST", { looked });
+        article = { ...article, facebook: result.facebook };
+        cannotLook = result.cannotLook;
+        if (result.facebook?.state === "published") toast("Published on Facebook.");
+        else if (!cannotLook) toast("Facebook publishing failed. The reason is under Publishing.", "bad");
+      } catch (error) {
+        toast(messageOf(error), "bad");
+      }
+    });
+    if (cannotLook && (await ask({ title: "Is the article on the Page?", text: "An earlier try may have reached Facebook, and the website could not check. Open the BossmannMedia Page and look for this article. Only post it again if it is not there.", confirm: "It is not there, post it" }))) return tryAgain(button, true);
+    drawPublishing();
+  }
+
   // ---------- saving ----------
   const values = (status: "draft" | "published") => ({
     title: title.value, summary: summary.value, bodyHtml: text.html(), category: category.value, author: author.value,
     imageUrl, imageAlt: alt.value, imageCaption: caption.value, slug: slug.value, featured: featured.checked,
-    publishedAt: fromLagos(date.value), status, version: article.version,
+    publishedAt: fromLagos(date.value), status, version: article.version, facebook: facebook.checked,
   });
   const problem = h("p", { class: "form-error", role: "alert" });
 
@@ -106,8 +159,12 @@ export function articleEditor(loaded: Saved | null, authors: string[], openSaved
           date.value = saved.publishedAt ? toLagos(saved.publishedAt) : "";
         }
         slugTouched = true;
+        if (status === "published") facebook.checked = saved.facebook?.state === "waiting";
+        drawPublishing();
         const now = stateOf(saved);
-        toast(now === "draft" ? (before === "draft" ? "Draft saved." : "Taken off the website and kept as a draft.") : now === "scheduled" ? `Scheduled for ${formatTime(saved.publishedAt!)}.` : before === "published" ? "Changes are live." : "Published. It is on the website now.");
+        const asked = JSON.parse(sent).facebook && now === "published" ? saved.facebook?.state : undefined;
+        if (asked === "failed") toast("The article is on the website, but Facebook publishing failed. The reason is under Publishing.", "bad");
+        else toast(asked === "published" ? "Published on the website and on Facebook." : now === "draft" ? (before === "draft" ? "Draft saved." : "Taken off the website and kept as a draft.") : now === "scheduled" ? `Scheduled for ${formatTime(saved.publishedAt!)}.` : before === "published" ? "Changes are live." : "Published. It is on the website now.");
         if (isNew) openSaved(saved);
       } catch (error) {
         problem.replaceChildren(messageOf(error));
@@ -165,7 +222,7 @@ export function articleEditor(loaded: Saved | null, authors: string[], openSaved
       class: "link-button danger-link",
       onclick: async () => {
         try {
-          if (await confirmDelete({ id: article.id, title: article.title, status: article.status })) {
+          if (await confirmDelete({ id: article.id, title: article.title, status: article.status, facebook: article.facebook })) {
             dirty = false;
             location.hash = "#/";
           }
@@ -177,6 +234,7 @@ export function articleEditor(loaded: Saved | null, authors: string[], openSaved
     "Delete this article",
   );
   drawBar();
+  drawPublishing();
 
   const element = h(
     "div",
@@ -197,7 +255,7 @@ export function articleEditor(loaded: Saved | null, authors: string[], openSaved
       h(
         "aside",
         { class: "editor-side" },
-        h("section", { class: "panel" }, h("h2", {}, "Publishing"), field("date", "Publication date", date, "Nigerian time. Leave empty to use the moment you publish. A future date schedules the article."), h("label", { class: "check" }, featured, h("span", {}, h("strong", {}, "Featured story"), h("small", {}, "Shown first on the homepage. The newest featured story takes the large slot.")))),
+        h("section", { class: "panel" }, h("h2", {}, "Publishing"), h("label", { class: "check fixed" }, h("input", { type: "checkbox", checked: true, disabled: true }), h("span", {}, h("strong", {}, "Publish article on BossmannMedia"), h("small", {}, "Always included when you publish."))), facebookChoice, statuses, field("date", "Publication date", date, "Nigerian time. Leave empty to use the moment you publish. A future date schedules the article."), h("label", { class: "check" }, featured, h("span", {}, h("strong", {}, "Featured story"), h("small", {}, "Shown first on the homepage. The newest featured story takes the large slot.")))),
         h("section", { class: "panel" }, h("h2", {}, "Featured image"), dropZone, field("alt", "Photo description", alt, "What the photo shows, for readers who cannot see it."), field("caption", "Caption (optional)", caption, "Where it was taken and who took it.")),
         h("section", { class: "panel" }, h("h2", {}, "Details"), field("category", "Category", category), field("author", "Author", author), h("datalist", { id: "authors" }, ...authors.map((name) => h("option", { value: name }))), field("slug", "Web address", slug, "bossmannmedia.org/news/… This stays fixed while the article is published.")),
         remove,

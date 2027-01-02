@@ -36,6 +36,32 @@ export const articles = pgTable(
 
 export type Article = typeof articles.$inferSelect;
 
+// The Facebook post of each article, kept apart so saving an article never touches it. There is
+// at most one row per article, and site/sharing.ts claims it before sending anything, which is
+// what stops an article from being posted twice.
+export const facebookPosts = pgTable(
+  "facebook_posts",
+  {
+    articleId: integer("article_id").primaryKey().references(() => articles.id, { onDelete: "cascade" }),
+    status: text({ enum: ["waiting", "sending", "published", "failed"] }).notNull(),
+    // Facebook's own number for the post. Only set once Facebook has confirmed it.
+    postId: text("post_id"),
+    error: text().notNull().default(""),
+    // The link of a post that was sent without a clear answer, so it may be on the Page.
+    unconfirmedLink: text("unconfirmed_link"),
+    sentAt: timestamp("sent_at", { withTimezone: true }),
+    claimedAt: timestamp("claimed_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index("facebook_posts_status_idx").on(table.status),
+    check("facebook_posts_status_check", sql`${table.status} in ('waiting', 'sending', 'published', 'failed')`),
+    check("facebook_posts_published_has_id", sql`${table.status} <> 'published' or ${table.postId} is not null`),
+  ],
+);
+
+export type FacebookPost = typeof facebookPosts.$inferSelect;
+
 // Who is logged in to the newsroom. Only a hash of each session's cookie is kept, so a copy
 // of this table cannot be used to log in. Passwords are never stored here: Netlify Identity
 // keeps them, hashed with bcrypt.

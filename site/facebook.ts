@@ -1,6 +1,6 @@
 // The connection to the Facebook Page. Server only: this file reads the access token and the
-// App Secret, so nothing in admin/ may import it, apart from its types. It only ever sends GET
-// requests, so it cannot publish, change or delete anything on Facebook.
+// App Secret, so nothing in admin/ may import it, apart from its types. createPost is the only
+// function that publishes anything, and site/sharing.ts decides when it may be called.
 import { createCipheriv, createDecipheriv, hkdfSync, randomBytes } from "node:crypto";
 import { getStore } from "@netlify/blobs";
 import { FACEBOOK_PAGE_ID } from "./config.js";
@@ -46,7 +46,7 @@ interface App {
 }
 
 // Facebook refused the request, as opposed to being unreachable.
-class Refused extends Error {
+export class Refused extends Error {
   constructor(message: string, readonly code: number, readonly subcode = 0) {
     super(message);
   }
@@ -59,10 +59,11 @@ const missingSettings = () => ["FACEBOOK_APP_ID", "FACEBOOK_APP_SECRET"].filter(
 const metaApp = (): App | null => (missingSettings().length ? null : { id: setting("FACEBOOK_APP_ID"), secret: setting("FACEBOOK_APP_SECRET") });
 const appToken = (app: App) => `${app.id}|${app.secret}`;
 
-async function read<T>(path: string, query: Record<string, string>, bearer?: string): Promise<T> {
+async function request<T>(method: "GET" | "POST", path: string, query: Record<string, string>, bearer?: string, seconds = 10): Promise<T> {
+  const values = new URLSearchParams(query);
   let response: Response;
   try {
-    response = await fetch(`${GRAPH}/${path}?${new URLSearchParams(query)}`, { headers: bearer ? { Authorization: `Bearer ${bearer}` } : {}, signal: AbortSignal.timeout(10_000) });
+    response = await fetch(`${GRAPH}/${path}${method === "GET" ? `?${values}` : ""}`, { method, body: method === "POST" ? values : undefined, headers: bearer ? { Authorization: `Bearer ${bearer}` } : {}, signal: AbortSignal.timeout(seconds * 1000) });
   } catch {
     // The original error is dropped on purpose: some of these addresses contain secrets.
     throw new Error("Facebook could not be reached.");
@@ -75,11 +76,12 @@ async function read<T>(path: string, query: Record<string, string>, bearer?: str
   const message = secrets.reduce<string>((text, secret) => (secret ? text.replaceAll(secret, "[hidden]") : text), body.error.message ?? "No reason given.");
   throw new Refused(message, body.error.code ?? 0, body.error.error_subcode);
 }
+const read = <T>(path: string, query: Record<string, string>, bearer?: string) => request<T>("GET", path, query, bearer);
 
 // ---------- the saved connection ----------
 // The Page token is encrypted with a key made from the App Secret, so the stored copy is
 // useless without it. Previews can use the live site's connection but never replace it.
-const isProduction = () => Netlify.context?.deploy.context === "production";
+export const isProduction = () => Netlify.context?.deploy.context === "production";
 const openStore = (name: string) => getStore({ name, consistency: "strong" });
 const keyFrom = (app: App) => Buffer.from(hkdfSync("sha256", app.secret, "", "bossmannmedia facebook page token", 32));
 
@@ -282,4 +284,49 @@ export async function connectFacebook(pasted: string) {
     if (error instanceof Refused) throw new NotConnected(`Facebook did not accept that token: ${error.message}`);
     throw error;
   }
+}
+
+// ---------- posting ----------
+// The Page token for publishing. Throws NotConnected with words for the editor when there is none.
+export async function pageToken(): Promise<string> {
+  let active = await activeToken(metaApp());
+  if ("fromNetlify" in active) {
+    // Exchanges the token from Netlify for a lasting one when that is possible.
+    await checkFacebook();
+    active = await activeToken(metaApp());
+  }
+  if ("problem" in active) throw new NotConnected(active.problem);
+  return active.token;
+}
+
+// Makes Facebook read the article page again, so the post shows its current headline and photo.
+// This does not publish anything.
+export const refreshLink = (token: string, link: string) => request("POST", "", { id: link, scrape: "true" }, token, 7);
+
+// Publishes on the Page and returns Facebook's number for the post.
+export async function createPost(token: string, message: string, link: string) {
+  if (!isProduction()) throw new Error("Only the live site may publish to Facebook.");
+  const { id } = await request<{ id?: string }>("POST", `${FACEBOOK_PAGE_ID}/feed`, { message, link }, token, 15);
+  if (!id || !/^\d+(_\d+)?$/.test(id)) throw new Error("Facebook did not return the number of the post.");
+  return id;
+}
+
+interface Post {
+  id: string;
+  message?: string;
+  created_time: string;
+}
+
+// Looks for a post with this link among the Page's posts since that moment, newest first.
+export async function findPost(token: string, link: string, since: Date) {
+  let after = "";
+  for (let n = 0; n < 5; n++) {
+    const { data, paging } = await read<{ data: Post[]; paging?: { next?: string; cursors?: { after?: string } } }>(`${FACEBOOK_PAGE_ID}/published_posts`, { fields: "id,message,created_time", limit: "100", ...(after && { after }) }, token);
+    const found = data.find((post) => post.message?.includes(link));
+    if (found) return found.id;
+    const last = data.at(-1);
+    after = (paging?.next && paging.cursors?.after) || "";
+    if (!last || !after || Date.parse(last.created_time) < since.getTime()) return null;
+  }
+  throw new Error("The Page has too many new posts to search.");
 }
